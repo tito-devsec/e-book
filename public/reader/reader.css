@@ -72,7 +72,7 @@ body { background: var(--paper); min-height: 100vh; min-height: 100dvh; }
 .ibtn { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--rfg); border-radius: 8px; cursor: pointer; font: inherit; font-size: 1.05rem; display: inline-grid; place-items: center; padding: 0 6px; }
 .ibtn:hover { background: rgba(127, 127, 127, .12); }
 .ibtn[aria-pressed="true"] { color: var(--gold); }
-.stage { position: relative; flex: 1; overflow: hidden; touch-action: pan-y; }
+.stage { position: relative; flex: 1; overflow: hidden; touch-action: none; }
 .viewport { position: absolute; inset: 18px 22px 30px; overflow: hidden; }
 .flow { height: 100%; column-fill: auto; font-family: var(--serif); font-size: var(--fs, 19px); line-height: 1.62; hyphens: auto; -webkit-hyphens: auto; text-align: justify; overflow-wrap: break-word; }
 .flow h1, .flow h2, .flow h3 { text-align: left; break-after: avoid; font-family: var(--serif); }
@@ -136,7 +136,7 @@ body { background: var(--paper); min-height: 100vh; min-height: 100dvh; }
 @keyframes nudge { 0%, 100% { transform: translate(-50%, 0); } 50% { transform: translate(-50%, 8px); } }
 
 /* ---------- 3D book (StPageFlip, MIT). Library CSS copied here because the CSP blocks injected styles. */
-.stf__parent { position: relative; display: block; box-sizing: border-box; transform: translateZ(0); touch-action: pan-y; }
+.stf__parent { position: relative; display: block; box-sizing: border-box; transform: translateZ(0); touch-action: none; }
 .sft__wrapper, .stf__wrapper { position: relative; width: 100%; box-sizing: border-box; }
 /* Fixed-size book: the wrapper fills the host so pages sit inside it, not above it. */
 .flip-host > .stf__wrapper, .flip-host > .sft__wrapper { height: 100%; }
@@ -170,3 +170,8 @@ body { background: var(--paper); min-height: 100vh; min-height: 100dvh; }
 .reader.spread .navbtn { display: grid; }
 @media (pointer: fine) { .navbtn { display: grid; } }
 .details { white-space: pre-wrap; word-break: break-word; font: .75rem/1.4 ui-monospace, monospace; background: rgba(127,127,127,.1); padding: .75rem; border-radius: 8px; max-height: 40vh; overflow: auto; }
+
+.reader .book { transform-origin: center center; transition: transform .12s ease-out; will-change: transform; }
+.reader.zoomed .book { transition: none; cursor: grab; }
+.reader.zoomed .navbtn { opacity: .25; }
+@media (max-width: 480px) { .rbar .ttl { display: none; } .rbar { justify-content: space-between; } }

@@ -1028,6 +1028,7 @@ class Reader {
 
   turn(dir) {
     if (!this.flip || this.extending) return;
+    if (this.zoom.scale !== 1) this.setZoom(1, 0, 0);
     if (dir > 0) this.flip.flipNext('bottom'); else this.flip.flipPrev('bottom');
   }
 
@@ -1169,6 +1170,95 @@ class Reader {
       h('p', { class: 'hint credit' }, 'Icons: ', h('a', { href: 'https://www.flaticon.com/uicons', target: '_blank', rel: 'noopener noreferrer' }, 'UIcons by Flaticon'))));
   }
 
+  // ---- Zoom: pinch, double-tap, Ctrl+wheel, toolbar buttons. Zoomed in, a drag pans the page
+  // and page turns pause; back at 1x the book flips as usual.
+  setZoom(scale, x, y) {
+    const s = Math.min(4, Math.max(1, scale));
+    if (s === 1) { x = 0; y = 0; } else {
+      // Keep the page within reach: limit panning to the overflow on each side.
+      const r = this.stage.getBoundingClientRect();
+      const mx = (r.width * (s - 1)) / 2; const my = (r.height * (s - 1)) / 2;
+      x = Math.max(-mx, Math.min(mx, x)); y = Math.max(-my, Math.min(my, y));
+    }
+    this.zoom = { scale: s, x, y };
+    this.bookEl.style.transform = s === 1 ? '' : `translate(${x}px, ${y}px) scale(${s})`;
+    this.el.classList.toggle('zoomed', s !== 1);
+    if (this.flip) { try { this.flip.getSettings().useMouseEvents = s === 1; } catch { /* older build */ } }
+  }
+
+  zoomBy(factor, cx, cy) {
+    const r = this.stage.getBoundingClientRect();
+    const px = (cx ?? r.left + r.width / 2) - (r.left + r.width / 2);
+    const py = (cy ?? r.top + r.height / 2) - (r.top + r.height / 2);
+    const { scale, x, y } = this.zoom;
+    const ns = Math.min(4, Math.max(1, scale * factor));
+    const k = ns / scale;
+    // Zoom around the finger/cursor point so the spot under it stays put.
+    this.setZoom(ns, px - (px - x) * k, py - (py - y) * k);
+  }
+
+  attachZoom(stage) {
+    const pts = new Map();
+    let start = null; let lastTap = 0; let moved = false;
+    const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    const mid = () => { const [a, b] = [...pts.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+    stage.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      moved = false;
+      if (pts.size === 2) {
+        start = { d: dist(), m: mid(), z: { ...this.zoom } };
+        this.pinching = true;
+      } else if (pts.size === 1 && this.zoom.scale !== 1) {
+        start = { p: { x: e.clientX, y: e.clientY }, z: { ...this.zoom } };
+        try { stage.setPointerCapture(e.pointerId); } catch { /* synthetic or already-released pointer */ }
+      }
+    }, { capture: true });
+    stage.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2 && start?.d) {
+        e.preventDefault(); e.stopPropagation();
+        const m = mid(); const r = stage.getBoundingClientRect();
+        const factor = dist() / start.d;
+        const ns = Math.min(4, Math.max(1, start.z.scale * factor));
+        const k = ns / start.z.scale;
+        const px = start.m.x - (r.left + r.width / 2); const py = start.m.y - (r.top + r.height / 2);
+        this.setZoom(ns, px - (px - start.z.x) * k + (m.x - start.m.x), py - (py - start.z.y) * k + (m.y - start.m.y));
+        moved = true;
+      } else if (pts.size === 1 && start?.p && this.zoom.scale !== 1) {
+        e.preventDefault(); e.stopPropagation();
+        const dx = e.clientX - start.p.x; const dy = e.clientY - start.p.y;
+        if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+        this.setZoom(this.zoom.scale, start.z.x + dx, start.z.y + dy);
+      }
+    }, { capture: true, passive: false });
+    const end = (e) => {
+      const was = pts.size;
+      pts.delete(e.pointerId);
+      if (was === 2) { this.pinching = false; start = null; return; }
+      if (was === 1 && !moved && e.pointerType === 'touch') {
+        // Double-tap: zoom in to 2x on that spot, or back out.
+        const now = Date.now();
+        if (now - lastTap < 320) { this.zoom.scale === 1 ? this.zoomBy(2, e.clientX, e.clientY) : this.setZoom(1, 0, 0); lastTap = 0; }
+        else lastTap = now;
+      }
+      start = null;
+    };
+    stage.addEventListener('pointerup', end, { capture: true });
+    stage.addEventListener('pointercancel', end, { capture: true });
+    // Trackpad pinch and Ctrl+wheel on computers.
+    stage.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      this.zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX, e.clientY);
+    }, { passive: false });
+    // While zoomed, the flip library must not read the drag as a page turn.
+    for (const type of ['touchstart', 'touchmove', 'mousedown']) {
+      stage.addEventListener(type, (e) => { if (this.zoom.scale !== 1 || this.pinching) e.stopPropagation(); }, { capture: true });
+    }
+  }
+
   toggleSound() {
     const on = pageSound.toggle();
     this.soundBtn.replaceChildren(fi(on ? 'volume' : 'volume-mute'));
@@ -1209,6 +1299,8 @@ class Reader {
       h('button', { class: 'navbtn prev', 'aria-label': 'Previous page', onclick: () => this.turn(-1) }, fi('arrow-left')),
       h('button', { class: 'navbtn next', 'aria-label': 'Next page', onclick: () => this.turn(1) }, fi('arrow-right')));
     this.stage = stage;
+    this.zoom = { scale: 1, x: 0, y: 0 };
+    this.attachZoom(stage);
     this.footLeft = h('span'); this.footRight = h('span');
     this.progressBar = h('i');
     const ib = (label, icon, fn) => h('button', { class: 'ibtn', 'aria-label': label, title: label, onclick: fn }, icon);
@@ -1219,6 +1311,8 @@ class Reader {
         ib('Search', fi('search'), () => this.showSearch()),
         ib('Contents', fi('list'), () => this.showToc()),
         ib('Bookmarks', fi('bookmark'), () => this.showBookmarks()),
+        ib('Zoom out', fi('zoom-out'), () => this.zoomBy(1 / 1.25)),
+        ib('Zoom in', fi('zoom-in'), () => this.zoomBy(1.25)),
         this.soundBtn = ib(pageSound.enabled ? 'Page sound on' : 'Page sound off', fi(pageSound.enabled ? 'volume' : 'volume-mute'), () => this.toggleSound()),
         ib('Reading settings', fi('settings-sliders'), () => this.showSettings())),
       stage,
@@ -1246,6 +1340,9 @@ class Reader {
       else if (e.key.toLowerCase() === 'b') this.addBookmark();
       else if (e.key.toLowerCase() === 'f') { e.preventDefault(); this.showSearch(); }
       else if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey) this.toggleSound();
+      else if (e.key === '+' || e.key === '=') this.zoomBy(1.25);
+      else if (e.key === '-') this.zoomBy(1 / 1.25);
+      else if (e.key === '0') this.setZoom(1, 0, 0);
     };
     addEventListener('keydown', onKey);
     // Privacy shield: blur the page whenever the reader is not the focused window (app switcher
