@@ -413,9 +413,9 @@ function filterBar(q, defs) {
 }
 
 async function viewCustomers(q) {
-  const d = await api('GET', `/api/admin/customers?${q}`);
+  const [d, opts] = await Promise.all([api('GET', `/api/admin/customers?${q}`), api('GET', '/api/admin/books-options').catch(() => ({ books: [] }))]);
   page('Customers',
-    can('customers.manage') && can('invitations.manage') ? quickLinkBox() : null,
+    can('customers.manage') && can('invitations.manage') ? quickLinkBox(opts.books) : null,
     can('customers.manage') ? h('p', {}, link('/admin/orders/new', 'Full order form (amount, payment details)')) : null,
     filterBar(q, [
       { name: 'q', label: 'Search name, phone or email' },
@@ -529,21 +529,33 @@ async function viewCustomer(id) {
 // Orders and payments
 // ===========================================================================
 /** Name in, link out: the usual way to add a customer. */
-function quickLinkBox() {
+function quickLinkBox(books = []) {
   const name = h('input', { type: 'text', name: 'fullName', placeholder: 'Customer name', required: true, maxlength: 200, autocomplete: 'off', 'aria-label': 'Customer name' });
   const phone = h('input', { type: 'tel', name: 'phone', placeholder: 'WhatsApp number (optional)', maxlength: 32, autocomplete: 'off', 'aria-label': 'WhatsApp number' });
+  // Which language the buyer gets: the link opens straight into that version.
+  const lang = h('div', { class: 'lang', role: 'radiogroup', 'aria-label': 'Book language' });
+  const labelOf = (b) => (b.language === 'sw' ? 'Kiswahili' : 'English');
+  books.forEach((b, i) => {
+    const id = `lang-${b.language}`;
+    const input = h('input', { type: 'radio', name: 'bookId', id, value: b.id, disabled: !b.ready || !b.published ? true : null });
+    if (i === 0 && b.ready && b.published) input.checked = true;
+    lang.append(h('label', { for: id, class: !b.ready || !b.published ? 'off' : '' , title: !b.ready || !b.published ? 'Upload this version under Book Editions first' : '' }, input, h('span', { text: labelOf(b) })));
+  });
   const submit = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Generate link');
   const out = h('div', { class: 'quick-out' });
-  const form = h('form', { class: 'quick' }, name, phone, submit);
+  const form = h('form', { class: 'quick' }, name, phone, lang, submit);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     submit.disabled = true;
     try {
-      const r = await api('POST', '/api/admin/quick-link', { fullName: name.value.trim(), phone: phone.value.trim() || undefined });
+      const chosen = form.querySelector('input[name=bookId]:checked');
+      if (books.length && !chosen) { toast('Choose English or Kiswahili', true); return; }
+      const r = await api('POST', '/api/admin/quick-link', { fullName: name.value.trim(), phone: phone.value.trim() || undefined, bookId: chosen ? chosen.value : undefined });
+      const chosenLabel = chosen ? labelOf(books.find((b) => b.id === chosen.value)) : '';
       const copy = async (text, label) => { try { await navigator.clipboard.writeText(text); toast(`${label} copied`); } catch { toast('Copy failed, select and copy manually', true); } };
       const linkEl = h('input', { type: 'text', readonly: true, value: r.link, 'aria-label': 'Private link' });
       out.replaceChildren(h('div', { class: 'card quick-result' },
-        h('p', {}, h('strong', { text: name.value.trim() }), ' is added. Send this private link on WhatsApp:'),
+        h('p', {}, h('strong', { text: name.value.trim() }), chosenLabel ? ` is added (${chosenLabel} version). Send this private link on WhatsApp:` : ' is added. Send this private link on WhatsApp:'),
         h('div', { class: 'row-actions' }, linkEl, btn('Copy link', () => copy(r.link, 'Link'), 'btn btn-primary btn-small'), btn('Copy message', () => copy(r.message, 'Message'), 'btn btn-small')),
         h('p', { class: 'hint', text: 'The link works once: it is used up when the book is added to their phone. ' + (r.invitation?.expires_at ? `Valid until ${fmtDate(r.invitation.expires_at)}.` : '') })));
       linkEl.select();

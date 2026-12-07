@@ -110,10 +110,10 @@ export function createAccess({ pool, cfg, settings, events }) {
     }
     if (!inv.opened_at) await pool.query('UPDATE invitations SET opened_at=now() WHERE id=$1', [inv.id]);
     await events.reading(null, { type: 'INVITATION_OPENED', customerId: inv.customer_id, bookId: inv.book_id });
-    const { rows: [book] } = await pool.query('SELECT id, title, author, subtitle, description, cover_storage_key, published FROM books WHERE id=$1', [inv.book_id]);
+    const { rows: [book] } = await pool.query('SELECT id, slug, title, author, subtitle, description, cover_storage_key, published FROM books WHERE id=$1', [inv.book_id]);
     return {
       state,
-      book: { id: book.id, title: book.title, author: book.author, subtitle: book.subtitle, description: book.description, hasCover: Boolean(book.cover_storage_key && book.published) },
+      book: { id: book.id, slug: book.slug, title: book.title, author: book.author, subtitle: book.subtitle, description: book.description, hasCover: Boolean(book.cover_storage_key && book.published) },
       expiresAt: inv.expires_at,
     };
   }
@@ -210,8 +210,8 @@ export function createAccess({ pool, cfg, settings, events }) {
     if (!c) return { state: 'INVALID' };
     if (c.status === 'CONSUMED' || c.used_at) return { state: 'CONSUMED' };
     if (c.status !== 'PENDING' || new Date(c.inv_expires) <= new Date()) return { state: 'EXPIRED' };
-    const { rows: [book] } = await pool.query('SELECT id, title, author, subtitle, description, cover_storage_key, published FROM books WHERE id=$1', [c.book_id]);
-    return { state: 'VALID', book: { id: book.id, title: book.title, author: book.author, subtitle: book.subtitle, description: book.description, hasCover: Boolean(book.cover_storage_key && book.published) } };
+    const { rows: [book] } = await pool.query('SELECT id, slug, title, author, subtitle, description, cover_storage_key, published FROM books WHERE id=$1', [c.book_id]);
+    return { state: 'VALID', book: { id: book.id, slug: book.slug, title: book.title, author: book.author, subtitle: book.subtitle, description: book.description, hasCover: Boolean(book.cover_storage_key && book.published) } };
   }
 
   async function claimLink({ claim, deviceKey, userAgent, ip }) {

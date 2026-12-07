@@ -9,8 +9,8 @@ import { loadConfig } from '../src/config.js';
 import { createContext } from '../src/app.js';
 import { runMigrations } from '../src/migrate.js';
 import { hashPassword } from '../src/lib/crypto.js';
-import { loadBundledBook } from '../src/services/bundledBook.js';
-import { ensureBook, setOwnerContact } from '../src/services/bookSetup.js';
+import { loadBundledBooks } from '../src/services/bundledBook.js';
+import { ensureBooks, setOwnerContact } from '../src/services/bookSetup.js';
 
 const cfg = loadConfig();
 if (cfg.isProd) {
@@ -49,10 +49,9 @@ try {
      VALUES ($1,'Book Owner',$2,(SELECT id FROM roles WHERE name='OWNER')) ON CONFLICT DO NOTHING`,
     [email, await hashPassword(password)]);
 
-  const book = await ensureBook(ctx);
+  const [book] = await ensureBooks(ctx);
   // The real book kept in content/ becomes the current edition (once; see bundledBook.js).
-  const bundled = await loadBundledBook(ctx);
-  if (bundled) console.log(`Loaded the book from content/ (${bundled.page_count} pages).`);
+  for (const { spec, edition } of await loadBundledBooks(ctx)) if (edition) console.log(`Loaded the ${spec.language} book from content/ (${edition.page_count} pages).`);
   const { rows: [cur] } = await pool.query('SELECT current_edition_id FROM books WHERE id=$1', [book.id]);
   if (!cur.current_edition_id) {
     // No book file in content/: use a generated sample so the app can still be tried.

@@ -409,8 +409,8 @@ function viewAddToIphone(book) {
   mount(h('main', { class: 'ios-add' },
     h('div', { class: 'ios-card' },
       book.hasCover ? h('img', { class: 'cover-sm', src: `/media/covers/${book.id}`, alt: '' }) : null,
-      h('h1', { text: 'Add your book to your iPhone' }),
-      h('p', { class: 'muted', text: `${book.title} opens from your home screen, in the private “My Books” app.` }),
+      h('h1', { text: isSw(book) ? 'Weka kitabu chako kwenye iPhone yako' : 'Add your book to your iPhone' }),
+      h('p', { class: 'muted', text: isSw(book) ? `${book.title} hufunguka kutoka skrini yako ya nyumbani, ndani ya programu ya faragha “My Books”.` : `${book.title} opens from your home screen, in the private “My Books” app.` }),
       h('ol', { class: 'ios-steps' },
         step(1, 'Tap ', h('span', { class: 'key' }, fi('arrow-up-from-square'), ' Share'), ' in Safari’s toolbar'),
         step(2, 'Scroll down and tap ', h('span', { class: 'key' }, fi('square-plus'), ' Add to Home Screen')),
@@ -569,18 +569,20 @@ async function logout() {
 // Book preparation page  (/book/:id)
 // ===========================================================================
 /** The download page layout (cover, "Download <title>", DOWNLOAD BOOK, START READING). */
+const isSw = (book) => /-sw$/.test(book?.slug || '') || /^Pingamizi/.test(book?.title || '');
 function downloadPage({ book, coverImg, chips = [], topRight = null, onDownload, onStart, disabled = false }) {
+  const sw = isSw(book);
   return h('div', {},
     h('div', { class: 'prep-top' },
       h('div', { class: 'prep-bar' }, h('span', { class: 'who', text: book.author }), h('span', {}, topRight)),
       h('div', { class: 'prep' },
         h('div', { class: 'prep-cover' }, coverImg),
         h('div', {},
-          h('h1', { text: `Download ${book.title}` }),
+          h('h1', { text: sw ? `Pakua ${book.title}` : `Download ${book.title}` }),
           chips.length ? h('div', { class: 'chips' }, chips) : null,
-          h('button', { class: 'btn btn-primary', disabled, onclick: onDownload }, 'DOWNLOAD BOOK'),
-          h('div', {}, h('button', { class: 'btn-link start', disabled, onclick: onStart }, 'START READING')),
-          h('p', { class: 'author', text: `by ${book.author}` }),
+          h('button', { class: 'btn btn-primary', disabled, onclick: onDownload }, sw ? 'PAKUA KITABU' : 'DOWNLOAD BOOK'),
+          h('div', {}, h('button', { class: 'btn-link start', disabled, onclick: onStart }, sw ? 'ANZA KUSOMA' : 'START READING')),
+          h('p', { class: 'author', text: sw ? `na ${book.author}` : `by ${book.author}` }),
           h('p', { class: 'desc', text: (book.description || book.subtitle || '').replace(/\s+/g, ' ').trim() })))));
 }
 

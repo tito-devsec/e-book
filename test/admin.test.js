@@ -395,3 +395,31 @@ test('quick link: a name alone creates the customer, a paid order, the licence a
   await activate(env, reader, r.data.link.split('/access/')[1]);
   assert.equal((await reader.get('/api/reader/library', { sign: true })).status, 200);
 });
+
+test('quick link: the admin chooses English or Kiswahili and the link opens that version', async () => {
+  const { ensureBooks } = await import('../src/services/bookSetup.js');
+  const [en, sw] = await ensureBooks(env.ctx);
+  // The Kiswahili book has no file yet: it cannot be chosen.
+  const notReady = await owner.post('/api/admin/quick-link', { fullName: 'Early Bird', bookId: sw.id });
+  assert.equal(notReady.status, 400); assert.equal(notReady.data.code, 'BOOK_NOT_READY');
+  const opts = await owner.get('/api/admin/books-options');
+  const swOpt = opts.data.books.find((b) => b.id === sw.id);
+  assert.equal(swOpt.language, 'sw'); assert.equal(swOpt.ready, false);
+  // Load a file for both and choose Kiswahili.
+  for (const b of [en, sw]) {
+    const fd = new FormData(); fd.append('file', new Blob([makePdf(2)]), 'b.pdf'); fd.append('makeCurrent', 'true');
+    assert.equal((await owner.post(`/api/admin/books/${b.id}/upload`, fd)).status, 201);
+    await owner.post(`/api/admin/books/${b.id}/publish`);
+  }
+  const r = await owner.post('/api/admin/quick-link', { fullName: 'Mwalimu Juma', bookId: sw.id });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const token = r.data.link.split('/access/')[1];
+  const b = new Browser(env.base);
+  const v = await b.post('/api/access/validate-invitation', { token });
+  assert.equal(v.data.book.id, sw.id, 'the link belongs to the Kiswahili book');
+  assert.equal(v.data.book.slug, '20-objections-that-cost-you-sales-sw');
+  assert.match(v.data.book.title, /^Pingamizi/);
+  await activate(env, b, token);
+  const lib = await b.get('/api/reader/library', { sign: true });
+  assert.deepEqual(lib.data.books.map((x) => x.id), [sw.id], 'the reader has only the Kiswahili version');
+});

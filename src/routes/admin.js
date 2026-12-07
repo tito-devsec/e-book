@@ -462,6 +462,7 @@ export function adminRoutes(ctx) {
         ? await db.query('SELECT * FROM books WHERE id=$1', [b.bookId])
         : await db.query('SELECT * FROM books WHERE published ORDER BY created_at LIMIT 1');
       if (!book) throw badRequest('There is no published book yet');
+      if (!book.published || !book.current_edition_id) throw badRequest('That version of the book is not loaded yet. Upload its file under Book Editions first.', 'BOOK_NOT_READY');
       let phone = b.phone ? normalizePhone(b.phone, process.env.DEFAULT_COUNTRY_CODE || '255') : '';
       if (b.phone && !phone) throw badRequest('Enter the WhatsApp number in international format, e.g. +255712345678');
       let customerId = null;
@@ -874,8 +875,8 @@ export function adminRoutes(ctx) {
   });
 
   r.get('/books-options', can('customers.view'), async (req, res) => {
-    const { rows } = await pool.query('SELECT id, title, price_amount, currency FROM books ORDER BY title');
-    res.json({ books: rows });
+    const { rows } = await pool.query('SELECT id, slug, title, price_amount, currency, published, (current_edition_id IS NOT NULL) AS ready FROM books ORDER BY created_at');
+    res.json({ books: rows.map((b) => ({ ...b, language: b.slug.endsWith('-sw') ? 'sw' : 'en' })) });
   });
 
   return r;
